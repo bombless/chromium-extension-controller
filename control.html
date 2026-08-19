@@ -10,8 +10,9 @@
   <button id="open">open</button>
   <pre id="out" style="white-space:pre-wrap"></pre>
 <script>
+const api = (typeof browser !== 'undefined' && browser.runtime) ? browser.runtime : chrome.runtime;
 async function call(cmd, params={}) {
-  const res = await browser.runtime.sendMessage({cmd, params});
+  const res = await api.sendMessage({cmd, params});
   document.getElementById('out').textContent = JSON.stringify(res, null, 2);
 }
 document.getElementById('status').onclick = () => call('status');

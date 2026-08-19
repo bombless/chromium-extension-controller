@@ -14,7 +14,7 @@
     "scripts": ["background.js"],
     "persistent": true
   },
-  "browser_action": {
+  "action": {
     "default_title": "Page Control Bridge",
     "default_popup": "control.html"
   },

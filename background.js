@@ -1,4 +1,7 @@
-/* global browser */
+/* global browser, chrome */
+
+// Browser API compatibility - use browser (Firefox) or chrome (Edge/Chrome)
+const browserAPI = (typeof browser !== 'undefined' && browser.tabs) ? browser : chrome;
 
 const BRIDGE = 'http://127.0.0.1:9230';
 const TARGET_PREFIX = 'https://we.51job.com/pc/search?';
@@ -150,13 +153,28 @@ const CAPTURE_SCRIPT = `(() => {
 })();`;
 
 async function getActiveTab() {
-  const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+  const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
   return tabs[0] || null;
 }
 
 async function evalInTab(tabId, code) {
-  const result = await browser.tabs.executeScript(tabId, { code });
-  return Array.isArray(result) ? result[0] : result;
+  // Chrome/Edge uses callback style, Firefox uses Promise style
+  if (typeof browser !== 'undefined' && browser.tabs && browser.tabs.executeScript) {
+    // Firefox
+    const result = await browser.tabs.executeScript(tabId, { code });
+    return Array.isArray(result) ? result[0] : result;
+  } else {
+    // Chrome/Edge
+    return new Promise((resolve, reject) => {
+      chrome.tabs.executeScript(tabId, { code }, (result) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else {
+          resolve(Array.isArray(result) ? result[0] : result);
+        }
+      });
+    });
+  }
 }
 
 function sleep(ms) {
@@ -246,7 +264,7 @@ async function waitForDomStable(tabId, params = {}) {
 async function getTargetTab(context = {}) {
   if (context && typeof context.tabId === 'number') {
     try {
-      return await browser.tabs.get(context.tabId);
+      return await browserAPI.tabs.get(context.tabId);
     } catch (_) {
       // fall back to active tab
     }
@@ -855,7 +873,7 @@ async function api(cmd, params = {}, context = {}) {
 
   if (cmd === 'open') {
     if (!params.url) return { ok: false, error: 'missing url' };
-    await browser.tabs.update(tab.id, { url: params.url });
+    await browserAPI.tabs.update(tab.id, { url: params.url });
     return { ok: true };
   }
 
@@ -934,7 +952,7 @@ async function api(cmd, params = {}, context = {}) {
   return { ok: false, error: `unknown cmd: ${cmd}` };
 }
 
-browser.runtime.onMessage.addListener(async (msg, sender) => {
+browserAPI.runtime.onMessage.addListener(async (msg, sender) => {
   try {
     return await api(msg?.cmd, msg?.params || {}, { tabId: sender?.tab?.id });
   } catch (e) {
@@ -969,15 +987,15 @@ async function pollBridge() {
 setInterval(pollBridge, 700);
 console.log('[Page Control Bridge] polling', BRIDGE);
 
-browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+browserAPI.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete') {
     await syncButtonForTab(tabId, tab?.url);
   }
 });
 
-browser.tabs.onActivated.addListener(async ({ tabId }) => {
+browserAPI.tabs.onActivated.addListener(async ({ tabId }) => {
   try {
-    const tab = await browser.tabs.get(tabId);
+    const tab = await browserAPI.tabs.get(tabId);
     await syncButtonForTab(tabId, tab?.url);
   } catch (_) {
     // tab may no longer exist
@@ -986,7 +1004,7 @@ browser.tabs.onActivated.addListener(async ({ tabId }) => {
 
 async function injectButtonsForExistingTabs() {
   try {
-    const tabs = await browser.tabs.query({});
+    const tabs = await browserAPI.tabs.query({});
     for (const tab of tabs) {
       await syncButtonForTab(tab.id, tab.url);
     }
